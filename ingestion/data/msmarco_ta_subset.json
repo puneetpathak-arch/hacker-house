@@ -1,0 +1,34 @@
+[
+  {
+    "query_id": "q_ta_1",
+    "query_type": "DESCRIPTION",
+    "query": "சூரியன் என்றால் என்ன?",
+    "answers": [
+      "சூரியன் நமது சூரிய குடும்பத்தின் மையத்தில் உள்ள ஒரு நட்சத்திரம்."
+    ],
+    "passages": [
+      {
+        "passage_idx": 0,
+        "text": "சூரியன் என்பது நமது சூரிய மண்டலத்தின் மையத்தில் அமைந்துள்ள ஒரு நட்சத்திரமாகும். இது ஒரு வெப்பமான பிளாஸ்மா பந்து ஆகும்.",
+        "english_text": "The Sun is the star at the center of the Solar System.",
+        "is_selected": true
+      }
+    ]
+  },
+  {
+    "query_id": "q_ta_2",
+    "query_type": "LOCATION",
+    "query": "இந்தியாவின் தலைநகரம் எது?",
+    "answers": [
+      "இந்தியாவின் தலைநகரம் புது தில்லி."
+    ],
+    "passages": [
+      {
+        "passage_idx": 0,
+        "text": "புது தில்லி இந்தியாவின் தலைநகரமும், நாட்டின் முக்கிய அரசியல் மற்றும் கலாச்சார மையமும் ஆகும்.",
+        "english_text": "New Delhi is the capital of India.",
+        "is_selected": true
+      }
+    ]
+  }
+]
