@@ -1,0 +1,34 @@
+[
+  {
+    "query_id": "q_bn_1",
+    "query_type": "DESCRIPTION",
+    "query": "সূর্য কী?",
+    "answers": [
+      "সূর্য আমাদের সৌরজগতের কেন্দ্রে অবস্থিত একটি নক্ষত্র।"
+    ],
+    "passages": [
+      {
+        "passage_idx": 0,
+        "text": "সূর্য আমাদের সৌরজগতের কেন্দ্রে অবস্থিত একটি নক্ষত্র। এটি মূলত হাইড্রোজেন এবং হিলিয়াম গ্যাস দ্বারা গঠিত।",
+        "english_text": "The Sun is the star at the center of the Solar System.",
+        "is_selected": true
+      }
+    ]
+  },
+  {
+    "query_id": "q_bn_2",
+    "query_type": "LOCATION",
+    "query": "ভারতের রাজধানী কোথায়?",
+    "answers": [
+      "ভারতের রাজধানী নতুন দিল্লি।"
+    ],
+    "passages": [
+      {
+        "passage_idx": 0,
+        "text": "নতুন দিল্লি ভারতের রাজধানী এবং একটি গুরুত্বপূর্ণ বাণিজ্যিক ও রাজনৈতিক কেন্দ্র।",
+        "english_text": "New Delhi is the capital of India.",
+        "is_selected": true
+      }
+    ]
+  }
+]

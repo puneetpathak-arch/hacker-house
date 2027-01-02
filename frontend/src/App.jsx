@@ -1,36 +1,68 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useVoiceQuery } from './hooks/useVoiceQuery';
 import MicRecorder from './components/MicRecorder';
 import PipelineStatus from './components/PipelineStatus';
 import AnswerCard from './components/AnswerCard';
 import GuardrailNotice from './components/GuardrailNotice';
 import { checkBackendHealth } from './api/client';
+import { LANGUAGE_OPTIONS, findPackForLanguage, getLanguageDisplayLabel } from './stt/tinyasrCatalog';
 
 export default function App() {
   const {
     isRecording,
+    isPreparingStt,
     isProcessing,
     currentStage,
     pipelineResponse,
     error,
+    sttEngine,
+    setSttEngine,
+    selectedLang,
+    setSelectedLang,
+    freeRamAfterStop,
+    setFreeRamAfterStop,
     generationBackend,
     setGenerationBackend,
+    liveTranscript,
+    sttStatus,
+    downloadProgress,
+    cacheSummary,
+    clearWasmCache,
     startRecording,
     stopRecording,
-    resetQuery
+    resetQuery,
   } = useVoiceQuery();
 
   const [isServerHealthy, setIsServerHealthy] = useState(null);
   const [checkingHealth, setCheckingHealth] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Check backend server health on mount
+  const activePack = useMemo(() => findPackForLanguage(selectedLang), [selectedLang]);
+  const groupedLanguages = useMemo(() => {
+    const groups = {};
+    for (const opt of LANGUAGE_OPTIONS) {
+      if (!groups[opt.group]) groups[opt.group] = [];
+      groups[opt.group].push(opt);
+    }
+    return Object.entries(groups);
+  }, []);
+
+  const cachedSizeMb = useMemo(() => {
+    const bytes = (cacheSummary || []).reduce((acc, item) => acc + (item.bytes || 0), 0);
+    return (bytes / (1024 * 1024)).toFixed(1);
+  }, [cacheSummary]);
+
+  const cachedPacksCount = useMemo(
+    () => (cacheSummary || []).filter((item) => !item.isHelper).length,
+    [cacheSummary]
+  );
+
   useEffect(() => {
     const verifyHealth = async () => {
       setCheckingHealth(true);
       try {
-        const healthy = await checkBackendHealth();
-        setIsServerHealthy(healthy);
-      } catch (err) {
+        setIsServerHealthy(await checkBackendHealth());
+      } catch {
         setIsServerHealthy(false);
       } finally {
         setCheckingHealth(false);
@@ -39,186 +71,288 @@ export default function App() {
     verifyHealth();
   }, []);
 
+  const busyControls = isRecording || isProcessing || isPreparingStt;
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-indigo-500/30 selection:text-indigo-200">
-      {/* Background gradients */}
+    <div className="min-h-screen flex flex-col relative overflow-x-hidden text-slate-800">
+      {/* Soft luminous green ambient blobs for glassmorphism refraction */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
-        <div className="absolute -top-[40%] -left-[20%] w-[80%] h-[80%] rounded-full bg-indigo-900/10 blur-[120px] animate-pulse"></div>
-        <div className="absolute -bottom-[40%] -right-[20%] w-[80%] h-[80%] rounded-full bg-emerald-900/5 blur-[120px]"></div>
+        <div className="absolute -top-32 -left-24 w-[32rem] h-[32rem] rounded-full bg-emerald-200/45 blur-[110px]" />
+        <div className="absolute top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full bg-teal-100/60 blur-[110px]" />
+        <div className="absolute -bottom-32 left-1/3 w-[30rem] h-[30rem] rounded-full bg-emerald-100/50 blur-[110px]" />
       </div>
 
-      {/* Header */}
-      <header className="relative z-10 w-full max-w-6xl mx-auto px-6 py-6 flex items-center justify-between border-b border-slate-900/80">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/25">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+      {/* Minimalist Top Bar */}
+      <header className="relative z-10 w-full max-w-3xl mx-auto px-5 pt-6 pb-2 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
             </svg>
           </div>
           <div>
-            <span className="font-extrabold text-xl tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 via-violet-300 to-emerald-400">
-              स्वर्ण RAG
-            </span>
-            <span className="text-[10px] text-indigo-400 font-bold uppercase tracking-widest block -mt-1 font-mono">IndicVoice-RAG</span>
+            <h1 className="text-base font-bold tracking-tight text-slate-900">IndicVoice RAG</h1>
+            <p className="text-[11px] text-emerald-700 font-medium -mt-0.5">On-Device Speech • Grounded Answers</p>
           </div>
         </div>
 
-        {/* Server Connection Status Indicator */}
-        <div className="flex items-center space-x-2 bg-slate-900/60 border border-slate-800/80 px-3.5 py-1.5 rounded-full backdrop-blur-sm">
-          <span className={`w-2 h-2 rounded-full ${checkingHealth ? 'bg-amber-500 animate-pulse' : isServerHealthy ? 'bg-emerald-500 shadow-lg shadow-emerald-500/50' : 'bg-red-500'}`}></span>
-          <span className="text-xs font-medium text-slate-350">
-            {checkingHealth ? 'Checking Connection...' : isServerHealthy ? 'Backend Active' : 'Backend Offline'}
+        <div className="glass-panel rounded-full px-3 py-1 flex items-center gap-2">
+          <span
+            className={`w-2 h-2 rounded-full ${
+              checkingHealth ? 'bg-amber-400 animate-pulse' : isServerHealthy ? 'bg-emerald-500' : 'bg-rose-500'
+            }`}
+          />
+          <span className="text-[11px] font-medium text-slate-600">
+            {checkingHealth ? 'Connecting' : isServerHealthy ? 'Ready' : 'Offline'}
           </span>
         </div>
       </header>
 
-      {/* Main Container */}
-      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-6 py-8 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-        {/* Left column: Setup & Control */}
-        <div className="md:col-span-5 space-y-6">
-          <div className="bg-slate-900/40 backdrop-blur-md rounded-3xl border border-slate-850 p-6 shadow-xl space-y-5">
-            <div>
-              <h2 className="text-lg font-bold text-slate-100">RAG Settings</h2>
-              <p className="text-xs text-slate-400 mt-1">Configure your speech transcription and generative pipelines.</p>
-            </div>
+      {/* Main Centered Glass Experience */}
+      <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-5 py-6 space-y-5">
+        {/* Primary Voice Control Glass Card */}
+        <section className="glass-panel rounded-3xl p-6 sm:p-8 space-y-5">
+          {/* Language & Quick Settings Row */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {sttEngine === 'tinyasr_wasm' ? (
+              <div className="flex-1">
+                <select
+                  aria-label="Spoken Language"
+                  value={selectedLang}
+                  onChange={(e) => setSelectedLang(e.target.value)}
+                  disabled={busyControls}
+                  className="w-full bg-white/80 hover:bg-white border border-emerald-900/15 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-400/50 transition"
+                >
+                  {groupedLanguages.map(([group, opts]) => (
+                    <optgroup key={group} label={group}>
+                      {opts.map((opt) => (
+                        <option key={opt.code} value={opt.code}>
+                          {opt.label} ({opt.code})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="text-sm font-medium text-slate-700 px-1">
+                Sarvam Cloud STT (Hindi, Tamil, Bengali)
+              </div>
+            )}
 
-            {/* Pipeline Configuration Options */}
-            <div className="space-y-4 pt-1">
-              <div>
-                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-2">Speech Language Model</label>
-                <div className="bg-slate-950 border border-slate-850 p-3.5 rounded-2xl flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <span className="text-sm">🇮🇳</span>
-                    <div className="text-left">
-                      <span className="text-sm font-semibold text-slate-200 block">Sarvam STT</span>
-                      <span className="text-[10px] text-indigo-400 font-mono">saaras:v3 (Indic optimized)</span>
-                    </div>
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white/75 hover:bg-white border border-emerald-900/10 text-xs font-semibold text-emerald-800 transition shrink-0"
+            >
+              <span>{showAdvanced ? 'Hide Options' : 'Options'}</span>
+              <span className="text-[10px] font-mono text-emerald-600">
+                {sttEngine === 'tinyasr_wasm' ? `${activePack.mb} MiB` : 'Cloud'}
+              </span>
+            </button>
+          </div>
+
+          {/* Collapsible Minimal Settings Drawer */}
+          {showAdvanced && (
+            <div className="bg-white/60 border border-emerald-900/10 rounded-2xl p-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1.5">
+                    Speech Engine
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 bg-emerald-50/70 p-1 rounded-xl border border-emerald-900/10">
+                    <button
+                      type="button"
+                      onClick={() => setSttEngine('tinyasr_wasm')}
+                      disabled={busyControls}
+                      className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                        sttEngine === 'tinyasr_wasm'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Browser WASM
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSttEngine('sarvam_cloud')}
+                      disabled={busyControls}
+                      className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                        sttEngine === 'sarvam_cloud'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Sarvam Cloud
+                    </button>
                   </div>
-                  <span className="text-xs bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded-md border border-emerald-900 font-mono font-bold">ACTIVE</span>
+                </div>
+
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-1.5">
+                    Answer LLM
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 bg-emerald-50/70 p-1 rounded-xl border border-emerald-900/10">
+                    <button
+                      type="button"
+                      onClick={() => setGenerationBackend('groq')}
+                      disabled={busyControls}
+                      className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                        generationBackend === 'groq'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Groq
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGenerationBackend('sarvam')}
+                      disabled={busyControls}
+                      className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                        generationBackend === 'sarvam'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Sarvam
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-2">Generation Backend (LLM)</label>
-                <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1.5 rounded-2xl border border-slate-850">
-                  <button
-                    onClick={() => setGenerationBackend('sarvam')}
-                    disabled={isRecording || isProcessing}
-                    className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 ${
-                      generationBackend === 'sarvam'
-                        ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/10'
-                        : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
-                    }`}
-                  >
-                    Sarvam LLM
-                  </button>
-                  <button
-                    onClick={() => setGenerationBackend('groq')}
-                    disabled={isRecording || isProcessing}
-                    className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 ${
-                      generationBackend === 'groq'
-                        ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/10'
-                        : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
-                    }`}
-                  >
-                    Groq (Llama)
-                  </button>
+              {sttEngine === 'tinyasr_wasm' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-900/10 text-xs text-slate-600">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={freeRamAfterStop}
+                      onChange={(e) => setFreeRamAfterStop(e.target.checked)}
+                      disabled={busyControls}
+                      className="rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span>Free WASM RAM after query</span>
+                  </label>
+
+                  <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                    <span>
+                      Cache: {cachedPacksCount}/2 ({cachedSizeMb} MiB)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearWasmCache}
+                      disabled={busyControls || cachedSizeMb === '0.0'}
+                      className="text-rose-600 hover:text-rose-700 font-semibold disabled:opacity-40"
+                    >
+                      Clear
+                    </button>
+                  </div>
                 </div>
-                <span className="text-[10px] text-slate-500 block mt-1.5 text-center leading-relaxed">
-                  {generationBackend === 'sarvam' 
-                    ? '⚡ Selected based on latency benchmarks (Sarvam-2b Indic-optimized).'
-                    : '🔥 Selected for low time-to-first-token inference with Llama.'}
+              )}
+            </div>
+          )}
+
+          {/* Download Progress */}
+          {downloadProgress && (
+            <div className="bg-white/75 border border-emerald-900/10 rounded-2xl p-3 space-y-1.5">
+              <div className="flex justify-between text-[11px] font-mono text-emerald-800">
+                <span>Downloading {downloadProgress.file}</span>
+                <span>
+                  {(downloadProgress.loaded / (1024 * 1024)).toFixed(1)} / {(downloadProgress.total / (1024 * 1024)).toFixed(1)} MiB
                 </span>
               </div>
+              <div className="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-150"
+                  style={{
+                    width: `${Math.min(100, Math.round((downloadProgress.loaded / Math.max(1, downloadProgress.total)) * 100))}%`,
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="bg-slate-900/40 backdrop-blur-md rounded-3xl border border-slate-850 p-6 shadow-xl space-y-6 text-center">
-            <div>
-              <h3 className="text-md font-bold text-slate-200">Ask a Question</h3>
-              <p className="text-xs text-slate-400 mt-1">Speak in Hindi or code-mixed Hindi-English about any solar or capital concepts in the MSMARCO dataset.</p>
-            </div>
+          {/* Centered Mic Action */}
+          <div className="text-center space-y-2">
+            <MicRecorder
+              isRecording={isRecording}
+              isProcessing={isProcessing || isPreparingStt}
+              startRecording={startRecording}
+              stopRecording={stopRecording}
+            />
 
-            <div className="flex justify-center py-2">
-              <MicRecorder
-                isRecording={isRecording}
-                isProcessing={isProcessing}
-                startRecording={startRecording}
-                stopRecording={stopRecording}
-              />
-            </div>
+            {sttStatus && sttEngine === 'tinyasr_wasm' && (
+              <p className="text-[11px] font-mono text-emerald-700/80">{sttStatus}</p>
+            )}
 
-            {(pipelineResponse || error) && (
-              <button
-                onClick={resetQuery}
-                className="w-full bg-slate-950 hover:bg-slate-900 text-slate-300 border border-slate-850 py-2.5 rounded-xl text-xs font-bold transition-all duration-200"
-              >
-                Clear Results & Try Again
-              </button>
+            {!isRecording && !isProcessing && !pipelineResponse && (
+              <p className="text-xs text-slate-400">
+                {sttEngine === 'tinyasr_wasm'
+                  ? `Speaking in ${getLanguageDisplayLabel(selectedLang)} • runs privately in browser`
+                  : 'Audio processed via Sarvam Cloud'}
+              </p>
             )}
           </div>
-        </div>
 
-        {/* Right column: Results & Progress */}
-        <div className="md:col-span-7 space-y-6">
-          {/* Display instructions if idle */}
-          {currentStage === 'idle' && (
-            <div className="bg-slate-900/20 rounded-3xl border border-slate-850/60 p-8 text-center space-y-4 max-w-lg mx-auto py-16">
-              <div className="w-16 h-16 rounded-full bg-indigo-950/40 border border-indigo-900 flex items-center justify-center mx-auto text-indigo-400">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
-                </svg>
-              </div>
-              <div className="space-y-1">
-                <h4 className="text-md font-bold text-slate-350">System is Ready</h4>
-                <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">
-                  Tap the mic icon on the left, speak your query (e.g. "सूर्य क्या है?" or "भारत की राजधानी क्या है?"), and the system will run full RAG validation.
-                </p>
-              </div>
+          {/* Live Transcript Pill */}
+          {sttEngine === 'tinyasr_wasm' && (isRecording || liveTranscript) && !pipelineResponse && (
+            <div className="bg-emerald-50/70 border border-emerald-200/70 rounded-2xl px-4 py-3 text-sm text-emerald-950">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 block mb-0.5">
+                Live Transcript
+              </span>
+              <p className="italic">{liveTranscript || 'Listening…'}</p>
             </div>
           )}
 
-          {/* Display Error Card if microphone or generic error */}
-          {error && (
-            <div className="bg-red-950/20 border border-red-900/60 text-red-300 rounded-3xl p-6 max-w-lg mx-auto space-y-3">
-              <div className="flex items-center space-x-3">
-                <span className="text-red-500 font-bold">⚠️ Connection Error</span>
-              </div>
-              <p className="text-xs leading-relaxed opacity-95">{error}</p>
+          {(pipelineResponse || error) && (
+            <div className="flex justify-center pt-1">
+              <button
+                onClick={resetQuery}
+                className="px-4 py-2 rounded-full bg-white/80 hover:bg-white border border-emerald-900/10 text-xs font-semibold text-slate-600 hover:text-emerald-800 transition"
+              >
+                Ask Another Question
+              </button>
             </div>
           )}
+        </section>
 
-          {/* Pipeline Stage Tracker */}
-          <PipelineStatus
-            currentStage={currentStage}
-            timing={pipelineResponse?.timing}
-            isBlocked={pipelineResponse?.is_blocked}
-            blockReason={pipelineResponse?.block_reason}
+        {/* Error Banner */}
+        {error && (
+          <div className="glass-panel rounded-2xl p-4 border-l-4 border-l-rose-500 text-rose-800 text-xs">
+            <strong className="block mb-0.5">Error</strong>
+            {error}
+          </div>
+        )}
+
+        {/* Answer / Guardrail */}
+        {pipelineResponse?.is_blocked && (
+          <GuardrailNotice
+            blockReason={pipelineResponse.block_reason}
+            answer={pipelineResponse.answer}
           />
+        )}
 
-          {/* Guardrails notification */}
-          {pipelineResponse?.is_blocked && (
-            <GuardrailNotice
-              blockReason={pipelineResponse?.block_reason}
-              answer={pipelineResponse?.answer}
-            />
-          )}
+        {pipelineResponse && !pipelineResponse.is_blocked && (
+          <AnswerCard
+            query={pipelineResponse.query}
+            answer={pipelineResponse.answer}
+            citations={pipelineResponse.citations}
+            language={pipelineResponse.language}
+          />
+        )}
 
-          {/* Answer details Card */}
-          {pipelineResponse && !pipelineResponse.is_blocked && (
-            <AnswerCard
-              query={pipelineResponse.query}
-              answer={pipelineResponse.answer}
-              citations={pipelineResponse.citations}
-              language={pipelineResponse.language}
-            />
-          )}
-        </div>
+        {/* Compact Pipeline Timing Bar */}
+        <PipelineStatus
+          currentStage={currentStage}
+          timing={pipelineResponse?.timing}
+          isBlocked={pipelineResponse?.is_blocked}
+          blockReason={pipelineResponse?.block_reason}
+          sttEngine={sttEngine}
+        />
       </main>
 
-      {/* Footer */}
-      <footer className="relative z-10 w-full text-center py-6 text-[11px] text-slate-500 border-t border-slate-900/80 mt-auto">
-        <p>© 2026 IndicVoice-RAG System | Built with Qdrant, FastEmbed & Sarvam AI</p>
+      <footer className="relative z-10 text-center py-5 text-[11px] text-slate-400">
+        IndicVoice RAG • TinyASR WASM &amp; Qdrant
       </footer>
     </div>
   );

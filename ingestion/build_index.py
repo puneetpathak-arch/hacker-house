@@ -12,7 +12,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from backend.app.chunking.strategy_selector import chunk_text
 from backend.app.retrieval.embed import EmbeddingGenerator
-from backend.app.retrieval.vector_store import QdrantVectorStore
+from backend.app.retrieval.vector_store import QdrantVectorStore, SUPPORTED_LANGS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -21,7 +21,7 @@ INPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "m
 
 import argparse
 
-def build_index(strategy: str = "fixed", lang: str = "hi"):
+def build_index(strategy: str = "fixed", lang: str = "hi", vector_store: QdrantVectorStore = None):
     input_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", f"msmarco_{lang}_subset.json")
     
     if not os.path.exists(input_file):
@@ -84,8 +84,9 @@ def build_index(strategy: str = "fixed", lang: str = "hi"):
     logger.info(f"Generated {len(embeddings)} embeddings of dimension {len(embeddings[0]) if embeddings else 0}.")
     
     # 3. Store in Qdrant
-    logger.info("Initializing Qdrant Vector Store...")
-    vector_store = QdrantVectorStore()
+    if vector_store is None:
+        logger.info("Initializing Qdrant Vector Store...")
+        vector_store = QdrantVectorStore()
     
     logger.info(f"Uploading points to Qdrant collection 'msmarco_{lang}'...")
     success = vector_store.upsert_chunks(
@@ -104,11 +105,11 @@ def build_index(strategy: str = "fixed", lang: str = "hi"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Index processed dataset into Qdrant per language.")
     parser.add_argument("strategy", type=str, nargs="?", default="metadata", help="Chunking strategy (fixed, semantic, metadata)")
-    parser.add_argument("--lang", type=str, default="hi", choices=["hi", "ta", "bn", "all"], help="Language config to index")
+    parser.add_argument("--lang", type=str, default="hi", choices=SUPPORTED_LANGS + ["all"], help="Language config to index")
     args = parser.parse_args()
     
     if args.lang == "all":
-        for l in ["hi", "ta", "bn"]:
+        for l in SUPPORTED_LANGS:
             build_index(strategy=args.strategy, lang=l)
     else:
         build_index(strategy=args.strategy, lang=args.lang)

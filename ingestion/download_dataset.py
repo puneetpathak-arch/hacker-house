@@ -10,7 +10,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-SUPPORTED_LANGS = ["hi", "ta", "bn"]
+SUPPORTED_LANGS = ["hi", "ta", "bn", "mr", "ur", "gu", "pa", "or", "as", "te", "kn", "ml", "en"]
 
 def get_output_filepath(lang: str) -> str:
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -18,12 +18,13 @@ def get_output_filepath(lang: str) -> str:
 
 def download_dataset_for_lang(lang: str = "hi", max_per_type: int = 50):
     output_file = get_output_filepath(lang)
-    logger.info(f"Loading ai4bharat/MSMARCO-XI dataset for language '{lang}' from Hugging Face...")
+    hf_config = "hi" if lang == "en" else lang
+    logger.info(f"Loading ai4bharat/MSMARCO-XI dataset (config='{hf_config}') for language '{lang}' from Hugging Face...")
     
     try:
         from datasets import load_dataset
-        # Load dataset config
-        dataset = load_dataset("ai4bharat/MSMARCO-XI", "default", split="train", streaming=True)
+        # Load per-language dataset config
+        dataset = load_dataset("ai4bharat/MSMARCO-XI", hf_config, split="train", streaming=True)
         
         buckets = defaultdict(list)
         logger.info(f"Applying stratified sampling by query_type for '{lang}' (cap: {max_per_type} per type)...")
@@ -31,23 +32,25 @@ def download_dataset_for_lang(lang: str = "hi", max_per_type: int = 50):
         for i, example in enumerate(tqdm(dataset, total=max_per_type * 5)):
             qt = example.get("query_type", "DESCRIPTION")
             if len(buckets[qt]) < max_per_type:
-                query = example.get("query", "")
-                answers = example.get("answers", [])
+                query = example.get("Eng_Query", "") if lang == "en" else example.get("query", "")
+                raw_answers = example.get("Eng_Answer") if lang == "en" else example.get("answers", [])
+                answers = [raw_answers] if isinstance(raw_answers, str) else (raw_answers or [])
                 passages_info = example.get("passages", {})
                 
                 if query and passages_info:
                     translated_passages = passages_info.get("Translated_passages", [])
                     english_passages = passages_info.get("English_passages", [])
                     is_selected = passages_info.get("is_selected", [])
+                    source_passages = english_passages if lang == "en" else translated_passages
                     
                     passages = []
-                    for idx in range(len(translated_passages)):
+                    for idx in range(len(source_passages)):
                         selected = is_selected[idx] if idx < len(is_selected) else 0
                         eng_text = english_passages[idx] if idx < len(english_passages) else ""
                         
                         passages.append({
                             "passage_idx": idx,
-                            "text": translated_passages[idx],
+                            "text": source_passages[idx],
                             "english_text": eng_text,
                             "is_selected": bool(selected)
                         })
@@ -171,8 +174,39 @@ def generate_fallback_dataset(lang: str = "hi"):
         }
     ]
     
-    data_map = {"hi": mock_data_hi, "ta": mock_data_ta, "bn": mock_data_bn}
-    dataset_to_write = data_map.get(lang, mock_data_hi)
+    mock_data_en = [
+        {
+            "query_id": "q_en_1",
+            "query_type": "DESCRIPTION",
+            "query": "What is the Sun?",
+            "answers": ["The Sun is the star at the center of the Solar System."],
+            "passages": [
+                {
+                    "passage_idx": 0,
+                    "text": "The Sun is the star at the center of the Solar System. It is a nearly perfect ball of hot plasma, heated to incandescence by nuclear fusion reactions in its core.",
+                    "english_text": "The Sun is the star at the center of the Solar System.",
+                    "is_selected": True
+                }
+            ]
+        },
+        {
+            "query_id": "q_en_2",
+            "query_type": "LOCATION",
+            "query": "What is the capital of India?",
+            "answers": ["New Delhi is the capital of India."],
+            "passages": [
+                {
+                    "passage_idx": 0,
+                    "text": "New Delhi is the capital of India and serves as the seat of all three branches of the Government of India.",
+                    "english_text": "New Delhi is the capital of India.",
+                    "is_selected": True
+                }
+            ]
+        }
+    ]
+
+    data_map = {"hi": mock_data_hi, "ta": mock_data_ta, "bn": mock_data_bn, "en": mock_data_en}
+    dataset_to_write = data_map.get(lang, mock_data_en)
     
     with open(output_file, "w", encoding="utf-8") as f:
         json.dump(dataset_to_write, f, ensure_ascii=False, indent=2)
@@ -180,7 +214,7 @@ def generate_fallback_dataset(lang: str = "hi"):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Download and process ai4bharat/MSMARCO-XI dataset per language.")
-    parser.add_argument("--lang", type=str, default="hi", choices=["hi", "ta", "bn", "all"], help="Language config to ingest (hi, ta, bn, or all)")
+    parser.add_argument("--lang", type=str, default="hi", choices=SUPPORTED_LANGS + ["all"], help="Language config to ingest (or 'all')")
     args = parser.parse_args()
     
     if args.lang == "all":

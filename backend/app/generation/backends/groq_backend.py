@@ -4,6 +4,8 @@ import logging
 import requests
 from typing import List
 
+from backend.app.languages import get_denial_message, get_language_name
+
 logger = logging.getLogger(__name__)
 
 class GroqBackend:
@@ -18,15 +20,8 @@ class GroqBackend:
         """
         logger.info(f"Generating answer with Groq model: {self.model} (lang: {language})")
         
-        lang_map = {"hi": "Hindi", "ta": "Tamil", "bn": "Bengali"}
-        target_lang_name = lang_map.get(language.lower().split("-")[0], "Hindi")
-        
-        denial_map = {
-            "hi": "मुझे खेद है, लेकिन मैं इस प्रश्न का उत्तर देने में असमर्थ हूँ क्योंकि यह उपलब्ध जानकारी में नहीं है।",
-            "ta": "மன்னிக்கவும், வழங்கப்பட்ட தகவலில் இந்த கேள்விக்கான பதில் இல்லை.",
-            "bn": "দুঃখিত, প্রদান করা তথ্যে এই প্রশ্নের উত্তর পাওয়া যায়নি।"
-        }
-        denial_phrase = denial_map.get(language.lower().split("-")[0], denial_map["hi"])
+        target_lang_name = get_language_name(language)
+        denial_phrase = get_denial_message(language)
         
         system_prompt = (
             f"You are a helpful AI assistant. You must answer the user's question ONLY using the provided retrieved context chunks.\n"

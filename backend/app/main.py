@@ -35,29 +35,32 @@ app.add_middleware(
 from fastapi.staticfiles import StaticFiles
 
 # Import routes
-from backend.app.routes.query import router as query_router
-from backend.app.retrieval.vector_store import QdrantVectorStore, SUPPORTED_LANGS
+from backend.app.routes.query import router as query_router, orchestrator
+from backend.app.retrieval.vector_store import SUPPORTED_LANGS
 
 # Register API routes
 app.include_router(query_router)
 
 def seed_qdrant_if_empty():
     """
-    Idempotent startup check: seeds msmarco_hi, msmarco_ta, msmarco_bn collections if empty.
+    Idempotent startup check: seeds configured collections (default hi,ta,bn,en) if empty.
     Will NEVER re-embed if collections are already populated.
     """
     try:
-        store = QdrantVectorStore()
+        store = orchestrator.retriever.vector_store
         from ingestion.download_dataset import download_dataset_for_lang
         from ingestion.build_index import build_index
-        
-        for lang in SUPPORTED_LANGS:
+
+        seed_env = os.getenv("STARTUP_SEED_LANGS", "hi,ta,bn,en")
+        seed_langs = [l.strip() for l in seed_env.split(",") if l.strip() in SUPPORTED_LANGS]
+
+        for lang in seed_langs:
             count = store.get_collection_count(lang=lang)
             logger.info(f"Startup check: Collection 'msmarco_{lang}' count = {count}")
             if count == 0:
                 logger.info(f"Collection 'msmarco_{lang}' is empty. Seeding dataset and building index...")
                 download_dataset_for_lang(lang)
-                build_index(strategy="metadata", lang=lang)
+                build_index(strategy="metadata", lang=lang, vector_store=store)
     except Exception as e:
         logger.error(f"Startup Qdrant seed check failed: {e}")
 

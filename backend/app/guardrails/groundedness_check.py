@@ -17,7 +17,12 @@ def check_groundedness(query: str, answer: str, context_chunks: List[str]) -> tu
         
     # If the generator returned a standard denial, it means it correctly determined that
     # the info was not in the context. This is grounded/valid behavior!
-    denial_phrases = ["असमर्थ", "जानकारी नहीं", "उपलब्ध जानकारी में नहीं", "मुझे खेद है", "i am unable to", "i don't know", "cannot answer"]
+    denial_phrases = [
+        "असमर्थ", "जानकारी नहीं", "उपलब्ध जानकारी में नहीं", "मुझे खेद है",
+        "மன்னிக்கவும்", "பதில் இல்லை",
+        "দুঃখিত", "পাওয়া যায়নি",
+        "i am unable to", "i don't know", "cannot answer", "not available in the provided context"
+    ]
     answer_lower = answer.lower()
     if any(phrase in answer_lower for phrase in denial_phrases):
         logger.info("Answer matches a standard denial phrase. Groundedness check passed.")
@@ -51,7 +56,7 @@ def check_groundedness(query: str, answer: str, context_chunks: List[str]) -> tu
                     {
                         "role": "system",
                         "content": (
-                            "You are a strict factual check system. Compare the generated answer in Hindi against the provided context chunks.\n"
+                            "You are a strict factual check system. Compare the generated answer (in any language) against the provided context chunks (which may be in the same language or English).\n"
                             "Reply ONLY with 'GROUNDED' if all facts mentioned in the answer are directly mentioned or clearly implied by the context chunks.\n"
                             "Reply ONLY with 'UNGROUNDED' if the answer contains any claims, names, dates, or details not found in the context chunks (hallucinations).\n"
                             "Do not justify, just reply GROUNDED or UNGROUNDED."

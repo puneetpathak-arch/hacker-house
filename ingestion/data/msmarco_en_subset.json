@@ -1,0 +1,34 @@
+[
+  {
+    "query_id": "q_en_1",
+    "query_type": "DESCRIPTION",
+    "query": "What is the Sun?",
+    "answers": [
+      "The Sun is the star at the center of the Solar System."
+    ],
+    "passages": [
+      {
+        "passage_idx": 0,
+        "text": "The Sun is the star at the center of the Solar System. It is a nearly perfect ball of hot plasma, heated to incandescence by nuclear fusion reactions in its core.",
+        "english_text": "The Sun is the star at the center of the Solar System.",
+        "is_selected": true
+      }
+    ]
+  },
+  {
+    "query_id": "q_en_2",
+    "query_type": "LOCATION",
+    "query": "What is the capital of India?",
+    "answers": [
+      "New Delhi is the capital of India."
+    ],
+    "passages": [
+      {
+        "passage_idx": 0,
+        "text": "New Delhi is the capital of India and serves as the seat of all three branches of the Government of India.",
+        "english_text": "New Delhi is the capital of India.",
+        "is_selected": true
+      }
+    ]
+  }
+]

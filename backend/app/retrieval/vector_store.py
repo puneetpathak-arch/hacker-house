@@ -6,16 +6,16 @@ import uuid
 from qdrant_client import QdrantClient
 from qdrant_client.http.models import Distance, VectorParams, PointStruct
 
+from backend.app.languages import INDEXED_COLLECTION_LANGS, resolve_collection_lang
+
 logger = logging.getLogger(__name__)
 
-SUPPORTED_LANGS = ["hi", "ta", "bn"]
+SUPPORTED_LANGS = INDEXED_COLLECTION_LANGS
 VECTOR_DIM = 384  # Dimension for paraphrase-multilingual-MiniLM-L12-v2
 
+
 def get_collection_name(lang: str = "hi") -> str:
-    clean_lang = (lang or "hi").lower().split("-")[0].strip()
-    if clean_lang not in SUPPORTED_LANGS:
-        clean_lang = "hi"
-    return f"msmarco_{clean_lang}"
+    return f"msmarco_{resolve_collection_lang(lang)}"
 
 class QdrantVectorStore:
     def __init__(self):
@@ -93,9 +93,16 @@ class QdrantVectorStore:
     def search_similar(self, query_embedding: List[float], lang: str = "hi", limit: int = 3) -> List[Dict[str, Any]]:
         """
         Searches the corresponding per-language Qdrant collection for similar chunks.
+        Falls back to msmarco_en (cross-lingual multilingual MiniLM embeddings) if the
+        target collection is empty.
         """
         collection_name = get_collection_name(lang)
         try:
+            if collection_name != "msmarco_en" and self.get_collection_count(lang) == 0:
+                if self.get_collection_count("en") > 0:
+                    logger.info(f"Collection '{collection_name}' is empty; falling back to 'msmarco_en'.")
+                    collection_name = "msmarco_en"
+
             logger.info(f"Searching Qdrant collection '{collection_name}' for similarity, limit: {limit}")
             results = self.client.query_points(
                 collection_name=collection_name,

@@ -1,125 +1,132 @@
-# IndicVoice RAG — Voice-Enabled Hindi Retrieval-Augmented Generation System
+# IndicVoice RAG — On-Device Multilingual Voice RAG System
 
-Welcome to the **Voice-Enabled RAG System** built for the **Hacker House Goa 2026 (Task 2)**. 
-
-This repository implements a full-featured voice pipeline:
-`Voice query (Hindi/Hinglish WebM) ➔ Speech-to-Text ➔ Advanced Chunking & Qdrant Vector Retrieval ➔ Dual swappable LLM generation (Sarvam/Groq) ➔ Local Guardrail Verification`
+**IndicVoice RAG** is a voice-enabled Retrieval-Augmented Generation application featuring **client-side TinyASR WebAssembly** speech recognition across **75 languages and script variants** (with **Sarvam AI Cloud STT** as an optional fallback), **Qdrant** vector retrieval over `ai4bharat/MSMARCO-XI`, dual swappable LLM backends (**Groq** / **Sarvam**), and local/LLM guardrails inside a minimalist white-and-emerald glassmorphism UI.
 
 ---
 
-## 🏗️ Architecture & Pipeline Flow
-
-The system coordinates the voice pipeline inside a single orchestrated harness to track latency per stage and guarantee responses are grounded:
+## Architecture & Pipeline
 
 ```mermaid
 graph TD
-    User([User Voice Input]) -->|Browser WebM Audio| API[FastAPI /query Endpoint]
-    API -->|Raw Audio| STT[Sarvam STT Provider]
-    STT -->|Transcribed Text| TopicFilter{Topic Filter Guard}
-    
-    TopicFilter -->|Off-topic/Gibberish| Block1[Guardrail Alert / Block]
-    TopicFilter -->|On-topic| SafetyFilter{Safety Filter Guard}
-    
-    SafetyFilter -->|Violation/Profanity| Block2[Guardrail Alert / Block]
-    SafetyFilter -->|Safe Query| Embed[FastEmbed multilingual-e5-small]
-    
-    Embed -->|Query Vector| VectorSearch[(Qdrant Vector DB)]
-    VectorSearch -->|Top 3 Hindi Context Chunks| Generator[Answer Generator Interface]
-    
-    Generator -->|Route via Env| SarvamLLM[Sarvam LLM]
-    Generator -->|Route via Env| GroqLLM[Groq Llama 3.3]
-    
-    SarvamLLM --> GeneratedAnswer[Generated Hindi Answer]
-    GroqLLM --> GeneratedAnswer
-    
-    GeneratedAnswer --> GroundedCheck{Groundedness Check}
-    GroundedCheck -->|Hallucination Detected| Block3[Groundedness Block]
-    GroundedCheck -->|Grounded / Valid| Return[QueryResponse Schema to UI]
+    User([User Voice Input]) -->|TinyASR Browser WASM<br/>16kHz PCM on-device| Transcript[Transcribed Text + Lang]
+    User -->|Sarvam Cloud Fallback<br/>WebM Audio| AudioAPI[POST /query]
+    AudioAPI -->|Sarvam saaras:v3| Transcript
+
+    Transcript --> TextAPI[POST /query/text]
+    TextAPI --> LangGuard{Language Guardrail}
+    LangGuard --> TopicGuard{Topic & Safety Guardrails}
+
+    TopicGuard -->|Pass| Embed[FastEmbed<br/>paraphrase-multilingual-MiniLM-L12-v2]
+    Embed --> VectorSearch[(Qdrant Vector DB<br/>12 Indic + English Collections)]
+    VectorSearch -->|Native or Cross-Lingual Fallback| Generator[Answer Generator]
+
+    Generator -->|GENERATION_BACKEND| GroqLLM[Groq LLM]
+    Generator -->|GENERATION_BACKEND| SarvamLLM[Sarvam LLM]
+
+    GroqLLM --> GroundedCheck{Groundedness Check}
+    SarvamLLM --> GroundedCheck
+    GroundedCheck -->|Verified| Return[QueryResponse + Citations]
 ```
 
----
-
-## 🛠️ Technology Stack
-
-- **Frontend**: React (Vite), Tailwind CSS (v4), native MediaRecorder API.
-- **Backend API**: FastAPI, Uvicorn, Pydantic.
-- **Embeddings**: `FastEmbed` on CPU (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`).
-- **Vector Index**: `Qdrant` (Qdrant Local persistent DB for dev, Qdrant Cloud for production).
-- **Speech-to-Text**: Sarvam AI API (`saaras:v3` model optimized for Indic languages).
-- **Generative Backends**: Sarvam-2b Indic LLM & Groq Llama 3.3.
+### Key Features
+- **Zero-Server-RAM Speech Recognition (Primary):** Uses `TelegramMessenger/TinyASR` (`tinyasr-relaxed.wasm` / `tinyasr.wasm`) inside a Web Worker (`frontend/public/workers/tinyasrWorker.js`) with `AudioWorklet` 16 kHz resampling, `silero_vad.onnx.gz` VAD, gzipped `IndexedDB` LRU caching (`MAX_CACHED_PACKS = 2`), and optional immediate `tinyasr_free()` after each query (`0 MiB` idle RAM).
+- **75 Languages & Script Variants:** Supports all 38 TinyASR language packs fetched on demand from Hugging Face CDN.
+- **13 Qdrant Collections + Cross-Lingual Retrieval:** Dedicated collections for `hi`, `ta`, `bn`, `mr`, `ur`, `gu`, `pa`, `or`, `as`, `te`, `kn`, `ml`, and `en`, with automatic fallback to `msmarco_en` via multilingual embeddings (`paraphrase-multilingual-MiniLM-L12-v2`) for other languages or unseeded collections.
+- **Sarvam Cloud Fallback:** Switchable in the UI `Options` drawer (`POST /query` via `backend/app/stt/sarvam_provider.py`, `saaras:v3`) for zero client-side download.
+- **Multi-Strategy Chunking & Guardrails:** Fixed-overlap, semantic, and metadata-aware chunking (`docs/design-notes.md`), plus language, topic, safety, and groundedness checks (`backend/app/guardrails/`).
 
 ---
 
-## ⚙️ Configuration (.env)
+## Technology Stack
 
-Create a `.env` file in the root directory:
+- **Frontend:** React 19, Vite 8, Tailwind CSS v4, Web Audio `AudioWorklet`, WebAssembly (`TinyASR` + `Silero VAD`), `IndexedDB`.
+- **Backend:** FastAPI, Uvicorn, Pydantic.
+- **Embeddings & Vector DB:** `FastEmbed` (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`), `Qdrant` (local persistent DB or Qdrant Cloud).
+- **STT Engines:** `TinyASR` Browser WASM (primary, 75 languages) & Sarvam AI `saaras:v3` (cloud fallback).
+- **LLM Backends:** Groq (`GROQ_MODEL`, default `qwen/qwen3.6-27b`) & Sarvam (`SARVAM_MODEL`, default `sarvam-105b-conversations`).
+
+---
+
+## Configuration (`.env`)
+
+Create a `.env` file in the project root (see `.env.example`):
 
 ```env
-# Sarvam AI API Key (required for speech-to-text and Sarvam LLM generation)
+# Optional: required only for Sarvam LLM generation and Sarvam Cloud STT fallback
 SARVAM_API_KEY=your_sarvam_api_key_here
 
-# Groq API Key (required for Llama generation backend)
+# Optional: required for Groq LLM generation and LLM-based guardrails
 GROQ_API_KEY=your_groq_api_key_here
 
-# Qdrant Vector DB Configuration
-# To use local DB, leave QDRANT_URL empty. For production, set Qdrant Cloud URL and API key
+# Qdrant configuration (leave empty for local persistent DB; set both for Qdrant Cloud)
 QDRANT_URL=
 QDRANT_API_KEY=
 
-# Generation Backend Selection: 'sarvam' or 'groq' (defaults to 'sarvam')
-GENERATION_BACKEND=sarvam
+# Generation backend: 'groq' or 'sarvam'
+GENERATION_BACKEND=groq
 
-# Port & Host configuration
+# Startup seed languages (comma-separated, defaults to hi,ta,bn,en)
+STARTUP_SEED_LANGS=hi,ta,bn,en
+
 PORT=8000
 HOST=0.0.0.0
 ```
 
-> **Note:** If no API keys are provided (or if placeholder keys like `your_` are used), the backend automatically triggers Mock/Fallback mode, allowing full functionality tests offline.
+> Without API keys (or with `your_` placeholders), the backend uses local fallback/mock responses for LLM generation and local heuristic guardrails, while TinyASR Browser WASM still transcribes live speech on-device.
 
 ---
 
-## 🚀 Running the Project
+## Running Locally
 
-### 1. Ingestion & Vector DB Indexing
-To download the MSMARCO Hindi dataset split and populate the Qdrant database:
-
+### 1. Install Backend Dependencies (Python 3.12 recommended)
 ```bash
-# 1. Download the dataset split (will fallback to mock dataset if HF has proxy/network limits)
-python ingestion/download_dataset.py
-
-# 2. Chunk text and index into Qdrant (options: fixed, semantic, metadata)
-python ingestion/build_index.py metadata
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
 ```
 
-### 2. Backend FastAPI Server
-Run the FastAPI uvicorn daemon from the workspace root:
-
+### 2. Optional: Pre-Ingest `ai4bharat/MSMARCO-XI` Datasets
+By default, the backend seeds `hi,ta,bn,en` in the background on first startup. To pre-populate all 13 collections (`hi`, `ta`, `bn`, `mr`, `ur`, `gu`, `pa`, `or`, `as`, `te`, `kn`, `ml`, `en`):
 ```bash
-python -m backend.app.main
+python ingestion/download_dataset.py --lang all
+python ingestion/build_index.py metadata --lang all
 ```
-The API will be available at `http://localhost:8000`. You can inspect documentation at `http://localhost:8000/docs`.
 
-### 3. Frontend React App
-Run the Vite development server:
-
+### 3. Start Backend & Frontend
 ```bash
+# Terminal 1: FastAPI backend (port 8000)
+uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
+
+# Terminal 2: Vite React frontend (port 5173)
 cd frontend
 npm install
 npm run dev
 ```
-The React UI will run at `http://localhost:5173`.
 
-### 4. Running Latency Suite Benchmarks
-*(Shut down the backend FastAPI server first so the benchmark script can lock the local Qdrant database folder)*:
-
-```bash
-python benchmarks/run_latency_suite.py
-```
-This runs a test set of queries, records timing statistics, and outputs a complete performance analysis to `benchmarks/LATENCY_REPORT.md`.
+Open **http://localhost:5173/** (or **http://localhost:8000/** if serving the built `frontend/dist` bundle directly from FastAPI). Interactive API docs are at **http://localhost:8000/docs**.
 
 ---
 
-## 📦 Deployment Configuration
+## API Endpoints
 
-- **Frontend Deployment**: Connect `frontend/` to **Vercel** as a static Vite application. Routing configuration is handled by `frontend/vercel.json`.
-- **Backend Deployment**: Build and run the Docker container in `backend/Dockerfile` on **Render** or **Railway**. Configure the required environment variables in the project dashboard settings.
+- `GET /health` — Service health check.
+- `GET /stt/catalog` — TinyASR pack catalog, helper URLs, and indexed Qdrant collection codes.
+- `POST /query/text` — Runs guardrails, Qdrant retrieval, LLM generation, and groundedness verification on client-transcribed text (`TinyASR WASM`).
+- `POST /query` — Accepts `WAV`/`WebM` audio upload, transcribes via `SarvamSTTProvider`, and runs the RAG pipeline.
+
+---
+
+## Benchmarks & Design Notes
+
+- Run latency benchmarks (stop the FastAPI server first when using local Qdrant storage):
+  ```bash
+  python benchmarks/run_latency_suite.py
+  ```
+- See `benchmarks/LATENCY_REPORT.md` for P50/P70/P100 latency metrics and `docs/design-notes.md` for chunking tradeoffs.
+
+---
+
+## Deployment
+
+- **Single-Container (Hugging Face Spaces):** Uses the root `Dockerfile` to build `frontend/dist` and serve both UI and FastAPI on port `7860`. Set `QDRANT_URL` and `QDRANT_API_KEY` to persist collections across container restarts.
+- **Split Hosting (Vercel + Cloud Backend):** Deploy `frontend/` to Vercel (`frontend/vercel.json`) with `VITE_API_URL` pointing to your FastAPI backend, and run the backend from the repository root with `--workers 1` if using local Qdrant storage (or multiple workers with Qdrant Cloud).
